@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>API 连接诊断</title>
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+        h1 { color: #1890ff; }
+        .config {
+            background: #f0f0f0;
+            padding: 15px;
+            border-radius: 4px;
+            margin-bottom: 20px;
+        }
+        .config input {
+            width: 300px;
+            padding: 8px;
+            margin: 5px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+        button {
+            background: #1890ff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover { background: #40a9ff; }
+        .result {
+            margin-top: 20px;
+            padding: 15px;
+            border-radius: 4px;
+            white-space: pre-wrap;
+            font-family: monospace;
+            font-size: 12px;
+        }
+        .success { background: #f6ffed; border: 1px solid #b7eb8f; color: #389e0d; }
+        .error { background: #fff2f0; border: 1px solid #ffccc7; color: #cf1322; }
+        .info { background: #e6f7ff; border: 1px solid #91d5ff; color: #0958d9; }
+        .warning { background: #fffbe6; border: 1px solid #ffe58f; color: #d48806; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 API 连接诊断工具</h1>
+        
+        <div class="config">
+            <h3>配置信息</h3>
+            <div>
+                <label>API 地址：</label>
+                <input type="text" id="apiUrl" value="http://8.152.169.3" placeholder="http://8.152.169.3">
+            </div>
+            <div>
+                <label>Admin Key：</label>
+                <input type="text" id="adminKey" placeholder="请输入管理员密钥">
+            </div>
+        </div>
+
+        <div>
+            <button onclick="testConnection()">1. 测试服务器连接</button>
+            <button onclick="testCORS()">2. 测试 CORS 跨域</button>
+            <button onclick="testQuery()">3. 测试查询接口</button>
+            <button onclick="testCreate()">4. 测试创建接口</button>
+            <button onclick="runAllTests()">运行所有测试</button>
+            <button onclick="clearResults()">清空结果</button>
+        </div>
+
+        <div id="results"></div>
+    </div>
+
+    <script>
+        function getApiUrl() {
+            return document.getElementById('apiUrl').value || 'http://8.152.169.3';
+        }
+
+        function getAdminKey() {
+            return document.getElementById('adminKey').value || '';
+        }
+
+        function addResult(title, content, type = 'info') {
+            const results = document.getElementById('results');
+            const div = document.createElement('div');
+            div.className = `result ${type}`;
+            div.innerHTML = `<strong>${title}</strong>\n${content}`;
+            results.appendChild(div);
+            div.scrollIntoView({ behavior: 'smooth' });
+        }
+
+        function clearResults() {
+            document.getElementById('results').innerHTML = '';
+        }
+
+        async function testConnection() {
+            const apiUrl = getApiUrl();
+            addResult('🌐 测试服务器连接', `正在测试 ${apiUrl}...`, 'info');
+            
+            try {
+                // 尝试访问根路径
+                const response = await fetch(apiUrl, {
+                    method: 'GET',
+                    mode: 'no-cors', // 避免 CORS 错误
+                });
+                addResult('✅ 服务器可访问', `服务器 ${apiUrl} 可以访问`, 'success');
+            } catch (error) {
+                addResult('❌ 服务器连接失败', `无法连接到 ${apiUrl}\n错误: ${error.message}\n\n可能的原因:\n1. 服务器未启动\n2. 网络不通\n3. 防火墙阻止`, 'error');
+            }
+        }
+
+        async function testCORS() {
+            const apiUrl = getApiUrl();
+            addResult('🔐 测试 CORS 跨域', `正在测试 CORS...`, 'info');
+            
+            try {
+                const response = await fetch(`${apiUrl}/api/admin/shipments?page=1&pageSize=1`, {
+                    method: 'GET',
+                    headers: {
+                        'x-admin-key': getAdminKey() || 'test',
+                    },
+                });
+                
+                if (response.ok) {
+                    addResult('✅ CORS 配置正常', '服务器允许跨域请求', 'success');
+                } else {
+                    addResult('⚠️ CORS 可能有问题', `状态码: ${response.status}`, 'warning');
+                }
+            } catch (error) {
+                if (error.message.includes('CORS') || error.message.includes('cross-origin')) {
+                    addResult('❌ CORS 跨域错误', `服务器不允许跨域请求\n\n解决方案:\n1. 后端需要配置 CORS\n2. 或者在 vite.config.ts 中配置代理`, 'error');
+                } else {
+                    addResult('❌ 请求失败', `错误: ${error.message}`, 'error');
+                }
+            }
+        }
+
+        async function testQuery() {
+            const apiUrl = getApiUrl();
+            const adminKey = getAdminKey();
+            
+            if (!adminKey) {
+                addResult('❌ 错误', '请先输入 Admin Key', 'error');
+                return;
+            }
+
+            addResult('📋 测试查询接口', '正在请求...', 'info');
+            
+            try {
+                const response = await axios.get(`${apiUrl}/api/admin/shipments`, {
+                    params: { page: 1, pageSize: 10 },
+                    headers: { 'x-admin-key': adminKey },
+                    timeout: 10000,
+                });
+                
+                const data = response.data;
+                const list = data?.data?.list || [];
+                const total = data?.data?.total || 0;
+                
+                addResult(
+                    '✅ 查询成功',
+                    `状态码: ${response.status}\n` +
+                    `总数据量: ${total}\n` +
+                    `当前页数据: ${list.length} 条\n` +
+                    `响应数据:\n${JSON.stringify(data, null, 2)}`,
+                    'success'
+                );
+            } catch (error) {
+                const status = error.response?.status;
+                const errorData = error.response?.data;
+                
+                let errorMsg = `状态码: ${status || 'N/A'}\n`;
+                
+                if (status === 401) {
+                    errorMsg += '❌ 认证失败：Admin Key 不正确或已过期\n';
+                } else if (status === 403) {
+                    errorMsg += '❌ 权限不足：没有访问权限\n';
+                } else if (status === 404) {
+                    errorMsg += '❌ 接口不存在：请检查接口路径是否正确\n';
+                } else if (status === 0 || !status) {
+                    errorMsg += '❌ 网络错误：无法连接到服务器\n可能原因:\n1. 服务器未启动\n2. 网络不通\n3. CORS 跨域问题\n';
+                } else {
+                    errorMsg += `错误信息: ${JSON.stringify(errorData || error.message, null, 2)}\n`;
+                }
+                
+                addResult('❌ 查询失败', errorMsg, 'error');
+            }
+        }
+
+        async function testCreate() {
+            const apiUrl = getApiUrl();
+            const adminKey = getAdminKey();
+            
+            if (!adminKey) {
+                addResult('❌ 错误', '请先输入 Admin Key', 'error');
+                return;
+            }
+
+            const testShipment = {
+                recipientName: '测试收件人',
+                recipientPhone: '13800138000',
+                recipientAddress: '测试地址',
+                productInfo: '测试商品',
+                senderName: '测试发货人',
+                senderPhone: '13900139000',
+                courierCompany: '测试快递',
+                trackingNo: `TEST${Date.now()}`,
+                shippedAt: new Date().toISOString().replace('T', ' ').substring(0, 19),
+            };
+
+            addResult('📝 测试创建接口', `正在创建测试数据...`, 'info');
+
+            try {
+                const response = await axios.post(`${apiUrl}/api/admin/shipments`, testShipment, {
+                    headers: { 'x-admin-key': adminKey },
+                    timeout: 10000,
+                });
+                
+                addResult(
+                    '✅ 创建成功',
+                    `状态码: ${response.status}\n` +
+                    `创建的运单 ID: ${response.data?.data?.id || 'N/A'}\n` +
+                    `响应数据:\n${JSON.stringify(response.data, null, 2)}`,
+                    'success'
+                );
+            } catch (error) {
+                const status = error.response?.status;
+                const errorData = error.response?.data;
+                
+                let errorMsg = `状态码: ${status || 'N/A'}\n`;
+                
+                if (status === 400) {
+                    errorMsg += `❌ 数据格式错误: ${JSON.stringify(errorData, null, 2)}\n`;
+                } else if (status === 401) {
+                    errorMsg += '❌ 认证失败：Admin Key 不正确\n';
+                } else if (status === 0 || !status) {
+                    errorMsg += '❌ 网络错误：无法连接到服务器\n';
+                } else {
+                    errorMsg += `错误信息: ${JSON.stringify(errorData || error.message, null, 2)}\n`;
+                }
+                
+                addResult('❌ 创建失败', errorMsg, 'error');
+            }
+        }
+
+        async function runAllTests() {
+            clearResults();
+            addResult('🚀 开始运行所有测试', '请稍候...', 'info');
+            
+            await testConnection();
+            await new Promise(r => setTimeout(r, 1000));
+            
+            await testCORS();
+            await new Promise(r => setTimeout(r, 1000));
+            
+            if (getAdminKey()) {
+                await testQuery();
+                await new Promise(r => setTimeout(r, 1000));
+                
+                await testCreate();
+            } else {
+                addResult('⚠️ 跳过查询和创建测试', '请先输入 Admin Key', 'warning');
+            }
+        }
+    </script>
+</body>
+</html>
+
